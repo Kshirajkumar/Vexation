@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { X, Settings, AlertCircle } from 'lucide-react';
+import { X, Settings, AlertCircle, KeyRound, Eye, EyeOff } from 'lucide-react';
 import {
   AiProviderMode,
   CallNameMode,
+  decryptApiKey,
+  encryptApiKey,
   FlirtLanguage,
   parseNicknames,
   pickEmbarrassingNickname,
@@ -26,6 +28,9 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
+const GEMINI_STORAGE_KEY = 'vexation_enc_gemini_key';
+const OPENROUTER_STORAGE_KEY = 'vexation_enc_openrouter_key';
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   profile,
   aiProvider,
@@ -43,6 +48,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [gender, setGender] = useState<UserGender>(profile.gender);
   const [toneMode, setToneMode] = useState<ToneMode>(profile.toneMode ?? 'flirt');
   const [selectedProvider, setSelectedProvider] = useState<AiProviderMode>(aiProvider);
+
+  const [customGeminiKey, setCustomGeminiKey] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const enc = window.localStorage.getItem(GEMINI_STORAGE_KEY);
+      return enc ? decryptApiKey(enc) : '';
+    } catch {
+      return '';
+    }
+  });
+
+  const [customOpenRouterKey, setCustomOpenRouterKey] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const enc = window.localStorage.getItem(OPENROUTER_STORAGE_KEY);
+      return enc ? decryptApiKey(enc) : '';
+    } catch {
+      return '';
+    }
+  });
+
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [showOpenRouterKey, setShowOpenRouterKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSave = (e: React.FormEvent) => {
@@ -60,6 +88,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       soundEngine.play('bonk');
       setError('Enter an original nickname, or click "No Need Nickname" to suffer our pick.');
       return;
+    }
+
+    try {
+      if (typeof window !== 'undefined') {
+        if (customGeminiKey.trim()) {
+          window.localStorage.setItem(GEMINI_STORAGE_KEY, encryptApiKey(customGeminiKey.trim()));
+        } else {
+          window.localStorage.removeItem(GEMINI_STORAGE_KEY);
+        }
+        if (customOpenRouterKey.trim()) {
+          window.localStorage.setItem(OPENROUTER_STORAGE_KEY, encryptApiKey(customOpenRouterKey.trim()));
+        } else {
+          window.localStorage.removeItem(OPENROUTER_STORAGE_KEY);
+        }
+      }
+    } catch {
+      // Ignore storage errors
     }
 
     onSave(
@@ -117,14 +162,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex items-center gap-2">
             <Settings className="w-5 h-5 text-[#FF2E54]" aria-hidden="true" />
             <h2 className="text-base sm:text-lg font-extrabold text-[#111318]">
-              Identity, Language &amp; AI Engine
+              Identity, Language &amp; AI Keys
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close settings"
-            className="w-9 h-9 flex items-center justify-center rounded-md border border-[#111318] bg-white hover:bg-[#f3f2ec] text-[#111318] cursor-pointer"
+            className="w-9 h-9 flex items-center justify-center rounded-md border border-[#111318] bg-white hover:bg-[#F4F2EC] text-[#111318] cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -221,7 +266,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className={`px-2.5 py-2 min-h-[44px] text-xs font-bold rounded-lg border-2 border-[#111318] cursor-pointer ${
                     preferNameMode === opt.id
                       ? 'bg-[#111318] text-white'
-                      : 'bg-white hover:bg-[#f3f2ec] text-[#111318]'
+                      : 'bg-white hover:bg-[#F4F2EC] text-[#111318]'
                   }`}
                 >
                   {opt.label}
@@ -247,7 +292,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className={`px-2.5 py-2 min-h-[44px] text-xs font-bold rounded-lg border-2 border-[#111318] cursor-pointer whitespace-nowrap ${
                     preferredLanguage === opt.id
                       ? 'bg-[#FF2E54] text-white'
-                      : 'bg-white hover:bg-[#f3f2ec] text-[#111318]'
+                      : 'bg-white hover:bg-[#F4F2EC] text-[#111318]'
                   }`}
                 >
                   {opt.label}
@@ -274,7 +319,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       ? opt.id === 'girl'
                         ? 'bg-[#E11D8D] text-white'
                         : 'bg-[#111318] text-white'
-                      : 'bg-white hover:bg-[#f3f2ec] text-[#111318]'
+                      : 'bg-white hover:bg-[#F4F2EC] text-[#111318]'
                   }`}
                 >
                   {opt.label}
@@ -306,45 +351,104 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className={`px-3 py-2 min-h-[44px] text-xs font-bold rounded-lg border-2 border-[#111318] cursor-pointer ${
                     toneMode === 'roast'
                       ? 'bg-[#111318] text-white'
-                      : 'bg-white hover:bg-[#f3f2ec] text-[#111318]'
+                      : 'bg-white hover:bg-[#F4F2EC] text-[#111318]'
                   }`}
                 >
                   Roast Mode Only
                 </button>
               </div>
             ) : (
-              <div className="px-3 py-2 rounded-lg border border-[#111318]/25 bg-[#f9f8f4] text-xs font-semibold text-[#525866]">
+              <div className="px-3 py-2 rounded-lg border border-[#111318]/25 bg-[#F8F7F2] text-xs font-semibold text-[#525866]">
                 Roast Mode Only active for Boy / Other.
               </div>
             )}
           </div>
 
-          <div className="p-3 rounded-lg bg-[#f9f8f4] border border-[#111318]/20 space-y-2">
-            <span className="block text-xs font-bold text-[#111318]">
-              AI Engine &amp; OpenRouter Free-Model Shuffler
-            </span>
-            <div className="grid grid-cols-3 gap-2">
-              {aiOptions.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setSelectedProvider(opt.id)}
-                  className={`px-2 py-2 min-h-[40px] text-xs font-bold rounded-lg border-2 border-[#111318] cursor-pointer ${
-                    selectedProvider === opt.id
-                      ? 'bg-[#FF2E54] text-white'
-                      : 'bg-white hover:bg-[#f3f2ec] text-[#111318]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+          <div className="p-3.5 rounded-lg bg-[#F8F7F2] border border-[#111318]/20 space-y-3">
+            <div className="flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-[#FF2E54]" aria-hidden="true" />
+              <span className="text-xs font-bold text-[#111318]">
+                Secure Encrypted Web API Keys (Optional)
+              </span>
             </div>
             <p className="text-[11px] text-[#525866] leading-snug">
+              Enter your API keys here to store them securely and encrypted in your browser&apos;s local storage without needing server secrets.
+            </p>
+
+            <div>
+              <label htmlFor="custom-gemini-key" className="block text-[11px] font-bold text-[#111318] mb-1">
+                Gemini API Key
+              </label>
+              <div className="relative flex items-center">
+                <input
+                  id="custom-gemini-key"
+                  type={showGeminiKey ? 'text' : 'password'}
+                  value={customGeminiKey}
+                  onChange={(e) => setCustomGeminiKey(e.target.value)}
+                  placeholder="AIzaSy..."
+                  className="w-full px-3 py-2 pr-9 text-xs font-mono-num bg-white border-2 border-[#111318] rounded-lg text-[#111318]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowGeminiKey((v) => !v)}
+                  aria-label={showGeminiKey ? 'Hide Gemini API Key' : 'Show Gemini API Key'}
+                  className="absolute right-2.5 text-[#525866] hover:text-[#111318] cursor-pointer"
+                >
+                  {showGeminiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="custom-openrouter-key" className="block text-[11px] font-bold text-[#111318] mb-1">
+                OpenRouter API Key
+              </label>
+              <div className="relative flex items-center">
+                <input
+                  id="custom-openrouter-key"
+                  type={showOpenRouterKey ? 'text' : 'password'}
+                  value={customOpenRouterKey}
+                  onChange={(e) => setCustomOpenRouterKey(e.target.value)}
+                  placeholder="sk-or-v1-..."
+                  className="w-full px-3 py-2 pr-9 text-xs font-mono-num bg-white border-2 border-[#111318] rounded-lg text-[#111318]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowOpenRouterKey((v) => !v)}
+                  aria-label={showOpenRouterKey ? 'Hide OpenRouter API Key' : 'Show OpenRouter API Key'}
+                  className="absolute right-2.5 text-[#525866] hover:text-[#111318] cursor-pointer"
+                >
+                  {showOpenRouterKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-[11px] font-bold text-[#111318] mb-1">AI Engine Selection</span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {aiOptions.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSelectedProvider(opt.id)}
+                    className={`px-2 py-1.5 min-h-[36px] text-xs font-bold rounded-lg border-2 border-[#111318] cursor-pointer ${
+                      selectedProvider === opt.id
+                        ? 'bg-[#FF2E54] text-white'
+                        : 'bg-white hover:bg-[#F4F2EC] text-[#111318]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <p className="text-[10px] text-[#525866]">
               {aiHealth
-                ? `Gemini Secret: ${aiHealth.geminiConfigured ? 'Ready' : 'Not set'} · OpenRouter Secret: ${
+                ? `Server Status — Gemini: ${aiHealth.geminiConfigured ? 'Ready' : 'Not set'} · OpenRouter: ${
                     aiHealth.openRouterConfigured ? 'Ready' : 'Not set'
-                  }. Free pool shuffles across :free models only.`
-                : 'Configure GEMINI_API_KEY or OPENROUTER_API_KEY in Secrets to enable live AI shuffling.'}
+                  }`
+                : ''}
             </p>
           </div>
 
@@ -363,7 +467,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 min-h-[44px] text-xs font-bold rounded-lg border-2 border-[#111318] bg-white hover:bg-[#f3f2ec] text-[#111318] cursor-pointer"
+            className="px-4 py-2.5 min-h-[44px] text-xs font-bold rounded-lg border-2 border-[#111318] bg-white hover:bg-[#F4F2EC] text-[#111318] cursor-pointer"
           >
             Cancel
           </button>

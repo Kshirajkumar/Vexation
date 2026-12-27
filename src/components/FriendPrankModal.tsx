@@ -34,7 +34,10 @@ export const FriendPrankModal: React.FC<FriendPrankModalProps> = ({
     if (typeof window === 'undefined') return 'http://localhost:3000';
     try {
       const saved = window.localStorage.getItem(SHARE_URL_STORAGE_KEY);
-      const envUrl = import.meta.env.VITE_PUBLIC_APP_URL;
+      const envUrl =
+        (import.meta.env as Record<string, string | undefined>).PUBLIC_APP_URL ||
+        (import.meta.env as Record<string, string | undefined>).APP_URL ||
+        (import.meta.env as Record<string, string | undefined>).VITE_PUBLIC_APP_URL;
       return resolveShareBaseUrl(saved, envUrl, window.location.origin);
     } catch {
       return window.location.origin;

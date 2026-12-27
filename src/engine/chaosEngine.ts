@@ -992,3 +992,35 @@ export function parsePrankSearchParams(
     },
   };
 }
+
+const API_KEY_SALT = 'vexation_enc_salt_v1';
+
+export function encryptApiKey(plainKey: string): string {
+  if (!plainKey.trim()) return '';
+  try {
+    const salted = plainKey
+      .split('')
+      .map((c, i) =>
+        String.fromCharCode(c.charCodeAt(0) ^ API_KEY_SALT.charCodeAt(i % API_KEY_SALT.length))
+      )
+      .join('');
+    return btoa(salted);
+  } catch {
+    return plainKey;
+  }
+}
+
+export function decryptApiKey(encryptedKey: string): string {
+  if (!encryptedKey.trim()) return '';
+  try {
+    const decoded = atob(encryptedKey);
+    return decoded
+      .split('')
+      .map((c, i) =>
+        String.fromCharCode(c.charCodeAt(0) ^ API_KEY_SALT.charCodeAt(i % API_KEY_SALT.length))
+      )
+      .join('');
+  } catch {
+    return encryptedKey;
+  }
+}

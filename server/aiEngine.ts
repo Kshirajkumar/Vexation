@@ -41,6 +41,7 @@ interface OpenRouterModelEntry {
 export interface ApiRequestLike {
   method?: string;
   body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
 }
 
 export interface ApiResponseLike {
@@ -147,8 +148,11 @@ function pickRandom<T>(items: T[]): T {
   return items[Math.floor(Math.random() * items.length)];
 }
 
-export function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+export function getGeminiClient(req?: ApiRequestLike): GoogleGenAI | null {
+  const rawHeader = req?.headers?.['x-custom-gemini-key'];
+  const headerVal = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  const customKey = headerVal?.trim();
+  const apiKey = (customKey && customKey !== 'MY_GEMINI_API_KEY' ? customKey : process.env.GEMINI_API_KEY)?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     return null;
   }
@@ -158,15 +162,18 @@ export function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
-export function getOpenRouterApiKey(): string | null {
-  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+export function getOpenRouterApiKey(req?: ApiRequestLike): string | null {
+  const rawHeader = req?.headers?.['x-custom-openrouter-key'];
+  const headerVal = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  const customKey = headerVal?.trim();
+  const apiKey = (customKey && customKey !== 'MY_OPENROUTER_API_KEY' ? customKey : process.env.OPENROUTER_API_KEY)?.trim();
   if (!apiKey || apiKey === 'MY_OPENROUTER_API_KEY') {
     return null;
   }
   return apiKey;
 }
 
-export async function fetchOpenRouterFreeCatalog(forceRefresh = false): Promise<string[]> {
+export async function fetchOpenRouterFreeCatalog(req?: ApiRequestLike, forceRefresh = false): Promise<string[]> {
   if (
     !forceRefresh &&
     liveFreeCatalogCache &&
@@ -179,7 +186,7 @@ export async function fetchOpenRouterFreeCatalog(forceRefresh = false): Promise<
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 4500);
     const headers: Record<string, string> = {};
-    const apiKey = getOpenRouterApiKey();
+    const apiKey = getOpenRouterApiKey(req);
     if (apiKey) {
       headers.Authorization = `Bearer ${apiKey}`;
     }
@@ -268,22 +275,21 @@ function getLanguageInstruction(language: string): string {
 }
 
 async function callOpenRouterFromCatalog(
+  req: ApiRequestLike,
   systemInstruction: string,
   prompt: string,
   jsonMode = false
 ): Promise<{ text: string; modelUsed: string }> {
-  const apiKey = getOpenRouterApiKey();
+  const apiKey = getOpenRouterApiKey(req);
   if (!apiKey) {
     throw new Error('OPENROUTER_API_KEY is not configured in environment variables.');
   }
 
-  const catalog = await fetchOpenRouterFreeCatalog();
+  const catalog = await fetchOpenRouterFreeCatalog(req);
   const specificFreeModels = shuffleArray(
     catalog.filter((m) => m !== OPENROUTER_FREE_ROUTER)
   ).slice(0, 5);
 
-  // Alternate between using openrouter/free (Auto Free Router) directly first,
-  // or trying shuffled live catalog :free models with openrouter/free as guaranteed safety net.
   const attemptOrder =
     Math.random() < 0.55 || specificFreeModels.length === 0
       ? [OPENROUTER_FREE_ROUTER, ...specificFreeModels]
@@ -320,7 +326,6 @@ async function callOpenRouterFromCatalog(
 
         if (!response.ok) {
           lastError = data.error?.message || `HTTP ${response.status} on ${model}`;
-          // If response_format failed with 400 on this model, retry same model without response_format
           if (useResponseFormat && response.status === 400) {
             continue;
           }
@@ -344,16 +349,17 @@ async function callOpenRouterFromCatalog(
 }
 
 async function generateTextWithProvider(
+  req: ApiRequestLike,
   provider: 'auto' | 'gemini' | 'openrouter',
   systemInstruction: string,
   prompt: string
 ): Promise<{ text: string; modelUsed: string } | { status: number; error: string }> {
-  const gemini = getGeminiClient();
-  const openRouterKey = getOpenRouterApiKey();
+  const gemini = getGeminiClient(req);
+  const openRouterKey = getOpenRouterApiKey(req);
 
   const tryOpenRouter = async () => {
     try {
-      return await callOpenRouterFromCatalog(systemInstruction, prompt, false);
+      return await callOpenRouterFromCatalog(req, systemInstruction, prompt, false);
     } catch (err) {
       return {
         status: openRouterKey ? 502 : 503,
@@ -401,7 +407,6 @@ async function generateTextWithProvider(
     return tryGemini();
   }
 
-  // Auto mode: alternate between OpenRouter free catalog and Gemini; fail over cleanly if one hits quota/rate limit
   if (gemini && openRouterKey) {
     const first = Math.random() < 0.55 ? tryOpenRouter : tryGemini;
     const second = first === tryOpenRouter ? tryGemini : tryOpenRouter;
@@ -418,7 +423,7 @@ async function generateTextWithProvider(
   }
   return {
     status: 503,
-    error: 'Configure GEMINI_API_KEY or OPENROUTER_API_KEY in environment variables (Settings > Secrets or Vercel Env Vars).',
+    error: 'Configure GEMINI_API_KEY or OPENROUTER_API_KEY in environment variables or Settings.',
   };
 }
 
@@ -439,10 +444,10 @@ function extractJsonObject(raw: string): unknown {
   }
 }
 
-export async function handleHealthRequest(_req: ApiRequestLike, res: ApiResponseLike): Promise<void> {
-  const geminiConfigured = Boolean(getGeminiClient());
-  const openRouterConfigured = Boolean(getOpenRouterApiKey());
-  const freeModels = await fetchOpenRouterFreeCatalog();
+export async function handleHealthRequest(req: ApiRequestLike, res: ApiResponseLike): Promise<void> {
+  const geminiConfigured = Boolean(getGeminiClient(req));
+  const openRouterConfigured = Boolean(getOpenRouterApiKey(req));
+  const freeModels = await fetchOpenRouterFreeCatalog(req);
   res.status(200).json({
     ok: true,
     aiConfigured: geminiConfigured || openRouterConfigured,
@@ -481,7 +486,7 @@ export async function handleAiRoastRequest(req: ApiRequestLike, res: ApiResponse
     ? `User ("${callName}", gender: ${gender}, IQ: ${iq}, wasted clicks: ${clicks}) angrily replied: "${userMessage}".${habitsContext} Roast their comeback hilariously using "${callName}".`
     : `Roast "${callName}" (gender: ${gender}, IQ: ${iq}, clicks: ${clicks}, chaos: ${body.chaosLevel ?? 'mild'}).${habitsContext} Give a completely fresh comedy burn.`;
 
-  const result = await generateTextWithProvider(provider, systemInstruction, prompt);
+  const result = await generateTextWithProvider(req, provider, systemInstruction, prompt);
   if ('error' in result) {
     res.status(result.status).json({ error: result.error });
     return;
@@ -515,6 +520,7 @@ export async function handleAiFlirtRequest(req: ApiRequestLike, res: ApiResponse
       avoidContext;
 
     const result = await generateTextWithProvider(
+      req,
       provider,
       systemInstruction,
       `Write one fresh playful roast DM for "${callName}" (gender: ${gender}) with zero flirting.`
@@ -541,6 +547,7 @@ export async function handleAiFlirtRequest(req: ApiRequestLike, res: ApiResponse
     avoidContext;
 
   const result = await generateTextWithProvider(
+    req,
     provider,
     systemInstruction,
     `Write one fresh, lighthearted, comfortable compliment for "${callName}" that makes her smile.`
@@ -569,8 +576,8 @@ export async function handleAiPopupRequest(req: ApiRequestLike, res: ApiResponse
   const habitsContext = formatHabitsContext(body.sessionHabits);
   const avoidContext = formatAvoidLinesContext(body.avoidLines);
   const provider = body.aiProvider ?? 'auto';
-  const gemini = getGeminiClient();
-  const openRouterKey = getOpenRouterApiKey();
+  const gemini = getGeminiClient(req);
+  const openRouterKey = getOpenRouterApiKey(req);
   const persona = pickRandom(POPUP_PERSONAS);
 
   const systemInstruction =
@@ -583,7 +590,7 @@ export async function handleAiPopupRequest(req: ApiRequestLike, res: ApiResponse
   const prompt = `Create 1 completely original interactive popup tailored for "${callName}" (gender: ${gender}).${habitsContext} Output raw JSON only with no markdown fences.`;
 
   const tryOpenRouterPopup = async () => {
-    const orResult = await callOpenRouterFromCatalog(systemInstruction, prompt, true);
+    const orResult = await callOpenRouterFromCatalog(req, systemInstruction, prompt, true);
     const parsed = extractJsonObject(orResult.text) as Record<string, unknown>;
     return { popup: parsed, modelUsed: orResult.modelUsed, personaUsed: persona.name };
   };
@@ -630,7 +637,7 @@ export async function handleAiPopupRequest(req: ApiRequestLike, res: ApiResponse
 
   if (!gemini && !openRouterKey) {
     res.status(503).json({
-      error: 'Configure GEMINI_API_KEY or OPENROUTER_API_KEY in environment variables (Settings > Secrets or Vercel Env Vars).',
+      error: 'Configure GEMINI_API_KEY or OPENROUTER_API_KEY in environment variables or Settings.',
     });
     return;
   }
