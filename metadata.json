@@ -1,0 +1,6 @@
+{
+  "name": "Vexation",
+  "description": "A satirical rage-bait comedy web app with impossible popups, intelligence insults, dodging buttons, annoying sounds, and cringe girls-only flirt messages.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
